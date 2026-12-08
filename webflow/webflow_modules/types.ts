@@ -81,8 +81,6 @@ export type LinkProps = React.HTMLAttributes<LinkElement> &
 // Value Type Namespaces
 // ============================================================================
 
-export type CSSModules = { [sel: string]: string };
-
 export namespace Basic {
   type PreloadedLink = {
     preload?: "prerender" | "prefetch" | "none";

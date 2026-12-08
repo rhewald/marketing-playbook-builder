@@ -1,13 +1,4 @@
 import * as React from "react";
-import type { CSSModules } from "./types";
-
-/**
- * The cx function takes a css module object and the name of the element classes.
- * It will extract the final class names from the object if the class doesn't exist
- * on the object it will use the original name
- */
-export const cx = (style: CSSModules, ...classNames: string[]) =>
-  cj(...classNames.map((c) => style[c] ?? c));
 
 /**
  * The cj function takes care of eliminting classes that don't exist and joining
@@ -20,45 +11,6 @@ const UNESCAPED_CHARS = /(\\b|\\f|\\r\\n|\\n|\\r|\\t|\\v)/gm;
 
 export const removeUnescaped = (value: string) =>
   decodeURIComponent(value).replace(UNESCAPED_CHARS, "");
-
-/**
- * Regular expression to match CSS class selectors (i.e. starting with a '.').
- */
-const CSS_CLASS = /\.-?[_a-zA-Z]+[_a-zA-Z0-9-]*/g;
-
-/**
- * Regular expression to test for whitespace characters (i.e. spaces, tabs, line breaks) in a CSS style.
- */
-const WHITE_SPACE = /\s+/g;
-
-/**
- * Function to replace the CSS classes in a given selector with the actual CSS values
- * using a given styles object (i.e. object with CSS class keys and CSS styles as values).
- */
-export const replaceSelector = (selector: string, styles: CSSModules) => {
-  return selector.replace(new RegExp(CSS_CLASS), (match) => {
-    // Get the corresponding CSS style for the current class selector by removing the leading '.'
-    const segment = styles[match.replace(".", "")];
-
-    // If no corresponding CSS style was found for the current class selector, return the original selector.
-    if (!segment) return match;
-
-    // If the CSS style for the current class selector has whitespace characters, create a compound selector with
-    // all the individual selectors wrapped in a ':is' pseudo-class.
-    if (new RegExp(WHITE_SPACE).test(segment)) {
-      const segmentSelector = segment
-        .split(WHITE_SPACE)
-        .map((w) => "." + w)
-        .join(",");
-
-      return `:is(${segmentSelector})`;
-    }
-
-    // If the CSS style for the current class selector does not have whitespace characters,
-    // return a new selector with the class selector replaced by its corresponding CSS style.
-    return `.${segment}`;
-  });
-};
 
 export function debounce<T extends (...args: any[]) => void>(
   this: void,
