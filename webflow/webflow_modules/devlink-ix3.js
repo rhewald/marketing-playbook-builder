@@ -6752,7 +6752,6 @@ var Ii = O((vr) => {
       testSiteBeta: { shortcut: ["* t s"], scope: ["site"] },
       testWorkspaceBeta: { shortcut: x, scope: ["workspace"] },
       testUserAndWorkspaceBeta: { shortcut: x, scope: ["user", "workspace"] },
-      dl: { shortcut: x, scope: ["user", "workspace"], open: !0 },
       rolesNWorkspaces: { shortcut: x, scope: ["user"] },
       reactQueryDevtools: { shortcut: x, scope: ["user"] },
       auditInputLabels: { shortcut: ["* l a b e l"], scope: ["user"] },
