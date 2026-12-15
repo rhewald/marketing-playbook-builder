@@ -6719,7 +6719,6 @@ var Ii = O((vr) => {
       peek: { shortcut: _i, scope: ["user"] },
       ecShipStation: { shortcut: x, scope: ["user"] },
       betaception: { shortcut: _i, scope: ["user"] },
-      fileUpload: { shortcut: x, scope: ["user"] },
       customClassInRichText: { shortcut: ["* c c c"], scope: ["user"] },
       allowCustomSiteHeader: { shortcut: x, scope: ["site"] },
       showFastlyAsEdgeIPs: { shortcut: x, scope: ["site"] },
