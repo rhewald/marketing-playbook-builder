@@ -10,7 +10,7 @@
 
 import { DEVLINK_SCOPE_CLASS } from "./devlinkScope";
 import Block from "./webflow_modules/Basic/components/Block";
-import DOM from "./webflow_modules/Builtin/components/DOM";
+import DOM from "./webflow_modules/Basic/components/DOM";
 import * as _interactions from "./webflow_modules/interactions";
 
 const _interactionsData = JSON.parse(

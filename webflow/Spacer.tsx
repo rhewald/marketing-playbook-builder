@@ -9,7 +9,7 @@
 "use client";
 
 import { DEVLINK_SCOPE_CLASS } from "./devlinkScope";
-import DOM from "./webflow_modules/Builtin/components/DOM";
+import DOM from "./webflow_modules/Basic/components/DOM";
 
 /**
  * Props for {@link Spacer}

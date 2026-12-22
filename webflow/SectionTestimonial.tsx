@@ -11,7 +11,7 @@
 import { DEVLINK_SCOPE_CLASS } from "./devlinkScope";
 import Block from "./webflow_modules/Basic/components/Block";
 import BlockContainer from "./webflow_modules/Layout/components/BlockContainer";
-import DOM from "./webflow_modules/Builtin/components/DOM";
+import DOM from "./webflow_modules/Basic/components/DOM";
 import Image from "./webflow_modules/Basic/components/Image";
 import Section from "./webflow_modules/Layout/components/Section";
 import SliderArrow from "./webflow_modules/Slider/components/SliderArrow";

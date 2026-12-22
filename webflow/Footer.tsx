@@ -10,7 +10,7 @@
 
 import { DEVLINK_SCOPE_CLASS } from "./devlinkScope";
 import Block from "./webflow_modules/Basic/components/Block";
-import DOM from "./webflow_modules/Builtin/components/DOM";
+import DOM from "./webflow_modules/Basic/components/DOM";
 import Image from "./webflow_modules/Basic/components/Image";
 import Link from "./webflow_modules/Basic/components/Link";
 import Section from "./webflow_modules/Layout/components/Section";

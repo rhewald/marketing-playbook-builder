@@ -10,7 +10,7 @@
 
 import { DEVLINK_SCOPE_CLASS } from "./devlinkScope";
 import Block from "./webflow_modules/Basic/components/Block";
-import DOM from "./webflow_modules/Builtin/components/DOM";
+import DOM from "./webflow_modules/Basic/components/DOM";
 import FormErrorMessage from "./webflow_modules/Form/components/FormErrorMessage";
 import FormForm from "./webflow_modules/Form/components/FormForm";
 import FormSuccessMessage from "./webflow_modules/Form/components/FormSuccessMessage";

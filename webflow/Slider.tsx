@@ -9,7 +9,7 @@
 "use client";
 
 import { DEVLINK_SCOPE_CLASS } from "./devlinkScope";
-import DOM from "./webflow_modules/Builtin/components/DOM";
+import DOM from "./webflow_modules/Basic/components/DOM";
 import Image from "./webflow_modules/Basic/components/Image";
 import SliderArrow from "./webflow_modules/Slider/components/SliderArrow";
 import SliderMask from "./webflow_modules/Slider/components/SliderMask";
