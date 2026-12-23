@@ -185,12 +185,10 @@ export function generatePlaybook(
   const isMajor = !!main?.major;
   const cap = discountCap(answers);
 
-  const tools = scan.tools;
   // If we couldn't read the homepage we don't know which tools/socials they use; don't claim gaps.
   const known = scan.homepageRead !== false;
-  const hasSms = !!tools.sms;
   const emails = isMajor ? 12 : 9;
-  const sms = hasSms ? Math.round(emails / 3) : 0;
+  const sms = 0; // Confirm channel availability and opt-in before assigning SMS cadence.
   const discountMonth = !!main && (main.kind === "sale" || main.kind === "clear") && cap > 0;
 
   const platformRates: Record<string, { perWeek: number; mix: string }> = {
@@ -255,8 +253,8 @@ export function generatePlaybook(
     { label: "Repeat purchase rate", value: "[Set]", provenance: "ADD" },
   ];
   const gaps: string[] = [];
-  if (known && !tools.sms) gaps.push("SMS");
-  if (known && !tools.email) gaps.push("email automation");
+  stillNeeded.push("Confirm SMS tool and opted-in audience, if applicable");
+  stillNeeded.push("Confirm email marketing setup");
   if (budget === 0) gaps.push("paid ads");
   if (gaps.length) targets.push({ label: "Biggest channel gap", value: `Add ${gaps[0]}`, provenance: "AI" });
 
@@ -280,6 +278,7 @@ export function generatePlaybook(
       tools: scan.tools,
       social: scan.social,
       homepageRead: known,
+      discovery: scan.discovery,
       voice: ai?.voice || null,
     },
     answers,
@@ -334,7 +333,7 @@ export function generatePlaybook(
         emailSms: {
           emails,
           sms,
-          smsGap: known && !hasSms,
+          smsGap: true,
           mix: isMajor ? { promotional: 55, helpful: 30, relational: 15 } : { promotional: 45, helpful: 35, relational: 20 },
           groups: [
             { name: "VIPs", who: "Top 20% by lifetime spend", gets: discountMonth ? "Early access before everyone else" : "First look at new products" },

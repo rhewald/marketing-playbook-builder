@@ -7,6 +7,8 @@
 // Works for WooCommerce, BigCommerce, Squarespace, Wix, Magento/Adobe Commerce,
 // Salesforce Commerce Cloud, Ecwid (when it publishes product URLs) and most custom stores.
 
+import { isBlockedHtml, type PageAccess } from "./discovery.mjs";
+
 export interface RawProduct {
   id: number | string;
   title: string;
@@ -199,7 +201,7 @@ function jsonLdProduct(html: string): { name: string; price: number; category: s
   return null;
 }
 
-async function enrich(urls: string[], products: RawProduct[], get: Fetcher, deadline: number): Promise<{ currency: string }> {
+async function enrich(urls: string[], products: RawProduct[], get: Fetcher, deadline: number, observeProductPage?: (html: string | null, url: string, access: PageAccess) => void): Promise<{ currency: string }> {
   // Spread the sample across the catalog rather than taking the first N.
   const step = Math.max(1, Math.floor(urls.length / SAMPLE_PAGES));
   const sample = urls.filter((_, i) => i % step === 0).slice(0, SAMPLE_PAGES);
@@ -209,8 +211,15 @@ async function enrich(urls: string[], products: RawProduct[], get: Fetcher, dead
     const pages = await Promise.all(batch.map((u) => get(u, Math.min(3500, deadline - Date.now()), "text/html")));
     await Promise.all(
       pages.map(async (res, j) => {
-        if (!res || !res.ok) return;
-        const html = (await res.text()).slice(0, 1_500_000);
+        if (!res || !res.ok) {
+          observeProductPage?.(null, res?.url || batch[j], res && [401, 403, 429, 451].includes(res.status) ? "blocked" : "unreachable");
+          return;
+        }
+        let html: string;
+        try { html = (await res.text()).slice(0, 1_500_000); }
+        catch { observeProductPage?.(null, res.url || batch[j], "unreachable"); return; }
+        if (isBlockedHtml(html)) { observeProductPage?.(null, res.url || batch[j], "blocked"); return; }
+        observeProductPage?.(html, res.url || batch[j], "read");
         const ld = jsonLdProduct(html);
         if (!ld) return;
         const p = products.find((x) => x.url === batch[j]);
@@ -231,7 +240,8 @@ export async function readCatalog(
   platform: string,
   homeHtml: string,
   get: Fetcher,
-  deadline: number
+  deadline: number,
+  observeProductPage?: (html: string | null, url: string, access: PageAccess) => void
 ): Promise<{ products: RawProduct[]; source: string; currency: string }> {
   if (platform === "woocommerce" || platform === "other" || platform === "unknown") {
     const woo = await readWoo(origin, get, deadline);
@@ -242,6 +252,6 @@ export async function readCatalog(
   const products: RawProduct[] = urls
     .map((u, i) => ({ id: `s${i}`, title: titleFromSlug(u), handle: u, url: u }))
     .filter((p) => p.title.length > 1);
-  const { currency } = await enrich(urls, products, get, deadline);
+  const { currency } = await enrich(urls, products, get, deadline, observeProductPage);
   return { products, source: "sitemap", currency };
 }

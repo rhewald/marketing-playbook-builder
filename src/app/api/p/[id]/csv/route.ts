@@ -14,6 +14,11 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
   const p = await getPlaybook(id);
   if (!p) return new Response("Not found", { status: 404 });
   const rows: string[][] = [["Section", "Item", "Dates", "Details", "Owner"]];
+  if (p.store.discovery) {
+    const d = p.store.discovery;
+    const label = { signals_found: "Detected", no_signals: "No recognized technology", blocked: "Blocked", unreachable: "Couldn't reach site", partial: "Partial scan", not_checked: "Not checked" }[d.status];
+    rows.push(["Store technology signals", label, d.observedAt.slice(0,10), d.names.join("; ") || "No names recorded", ""]);
+  }
   for (const q of p.year.quarters)
     rows.push(["Year: quarter", `${q.label} ${q.months}: ${q.theme}`, q.months, `${q.job}. Moments: ${q.moments.join("; ")}. Ad budget share: ${q.adShare}%`, ""]);
   for (const m of p.year.moments)
@@ -27,8 +32,8 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
     rows.push([`${p.month.label}: ${p.segment.name}`, v.name, "", `Hero: ${v.heroProduct ?? "-"}. Angle: ${v.angle ?? ""}`, ""]);
   const ch = p.month.channels;
   rows.push([`${p.month.label}: channel`, "Email", "", `${ch.emailSms.emails} emails; mix ${ch.emailSms.mix.promotional}/${ch.emailSms.mix.helpful}/${ch.emailSms.mix.relational}`, ""]);
-  rows.push([`${p.month.label}: channel`, "SMS", "", ch.emailSms.smsGap ? "Not set up: recommended" : `${ch.emailSms.sms} messages`, ""]);
-  rows.push([`${p.month.label}: channel`, "Social", "", ch.social.perPlatform.map((x) => `${x.platform} ${x.perWeek}/wk`).join(", ") || "No platforms found", ""]);
+  rows.push([`${p.month.label}: channel`, "SMS", "", ch.emailSms.smsGap ? "SMS setup not verified; confirm" : `${ch.emailSms.sms} messages`, ""]);
+  rows.push([`${p.month.label}: channel`, "Social", "", ch.social.perPlatform.map((x) => `${x.platform} ${x.perWeek}/wk`).join(", ") || "Social profiles not verified; confirm", ""]);
   rows.push([`${p.month.label}: channel`, "Paid ads", "", ch.ads.gap ? "No budget: recommended to start" : `Budget ${ch.ads.budget}, reserve ${ch.ads.reserve}, ${ch.ads.creatives} creatives`, ""]);
   for (const s of ch.site.changes) rows.push([`${p.month.label}: site`, s, "", "", ""]);
   for (const g of buildEssentials(p))

@@ -6,6 +6,7 @@ import { money } from "@/lib/rules";
 import { BASE } from "@/lib/base";
 import { platformLabel as labelFor } from "@/lib/platform";
 import { ToolBar } from "@/components/SiteChrome";
+import { DiscoveryReport } from "@/components/DiscoveryReport";
 import type { Provenance } from "@/lib/types";
 import { CtaButton, Downloads, ShareButton } from "./Client";
 import { Essentials } from "./Essentials";
@@ -42,7 +43,6 @@ export default async function PlaybookPage({ params }: { params: Promise<{ id: s
   const m = p.month;
   const ch = m.channels;
   const isLifecycle = p.segment.name === "Customer stage";
-  const none = s.homepageRead === false ? "couldn't check" : "none found";
   const platformLabel = labelFor(s.platform);
   const ctaLabel = s.platform === "shopify" ? "Open in Cavaco (Shopify app)" : s.platform === "bigcommerce" ? "Open in Cavaco (BigCommerce app)" : "Book a Cavaco demo";
 
@@ -82,11 +82,8 @@ export default async function PlaybookPage({ params }: { params: Promise<{ id: s
               {s.voice ? <Line label="Voice" value={s.voice} prov="AI" /> : null}
             </div>
             <div className="grow stack gap-8">
-              <span className="k">Channels found</span>
-              <Line label="Email" value={s.tools.email || none} prov="AUTO" />
-              <Line label="SMS" value={s.tools.sms || none} prov="AUTO" />
-              <Line label="Ads" value={s.tools.ads.join(", ") || none} prov="AUTO" />
-              <Line label="Social" value={s.social.join(", ") || none} prov="AUTO" />
+              <DiscoveryReport discovery={s.discovery} />
+              {s.social.length ? <Line label="Linked social profiles" value={s.social.join(", ")} prov="AUTO" /> : null}
             </div>
             <div className="grow stack gap-8">
               <span className="k">Your answers</span>
@@ -267,7 +264,7 @@ export default async function PlaybookPage({ params }: { params: Promise<{ id: s
                 </table>
               </div>
               <span style={{ fontSize: 14 }}><b>Flows:</b> {ch.emailSms.flows.join(" · ")}</span>
-              {ch.emailSms.smsGap ? <span style={{ fontSize: 14, color: "var(--warn)" }}><b>Gap:</b> no SMS tool found. SMS is worth adding before your next big moment.</span> : null}
+              {ch.emailSms.smsGap ? <span style={{ fontSize: 14, color: "var(--warn)" }}><b>Confirm your SMS setup:</b> confirm your SMS provider and opted-in audience before scheduling SMS.</span> : null}
             </div>
             <div className="card stack gap-12" style={{ flex: "1 1 360px" }}>
               <div className="row between center gap-8"><h4 style={{ fontSize: 17 }}>Social</h4><Tag p="AI" /></div>

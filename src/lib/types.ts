@@ -1,3 +1,5 @@
+import type { DiscoverySummary } from "./discovery.mjs";
+
 export type Provenance = "AUTO" | "AI" | "YOU" | "ADD";
 
 export interface Product {
@@ -22,6 +24,7 @@ export interface ScanResult {
   platform: "shopify" | "bigcommerce" | "woocommerce" | "squarespace" | "wix" | "ecwid" | "magento" | "salesforce" | "other" | "unknown";
   reachable: boolean;
   homepageRead?: boolean;
+  discovery?: DiscoverySummary;
   productCount: number;
   productCountCapped: boolean;
   priceRange: [number, number] | null;
@@ -122,6 +125,7 @@ export interface Playbook {
     tools: ScanResult["tools"];
     social: string[];
     homepageRead?: boolean;
+    discovery?: DiscoverySummary;
     voice: string | null;
   };
   answers: Answers;

@@ -1,3 +1,4 @@
+import { sanitizeDiscoverySummary } from "@/lib/discovery.mjs";
 import { generatePlaybook } from "@/lib/rules";
 import { getEnv } from "@/lib/env";
 import { aiConfigured, playbookCopy } from "@/lib/ai";
@@ -46,6 +47,7 @@ export async function POST(req: Request) {
   if (await overLimit("playbook", ip, 20)) return json({ error: "rate_limited" }, 429);
 
   const scan = body.scan;
+  scan.discovery = sanitizeDiscoverySummary(scan.discovery);
   scan.products = Array.isArray(scan.products) ? scan.products.slice(0, 150) : [];
   const answers = body.answers;
   const segment: SegmentCandidate = {

@@ -10,7 +10,9 @@
     "typecheck": "tsc --noEmit",
     "test:rules": "tsx scripts/run-store.ts",
     "cf-typegen": "wrangler types",
-    "postinstall": "node scripts/patch-devlink.mjs"
+    "postinstall": "node scripts/patch-devlink.mjs",
+    "test:technology": "node scripts/test-discovery.mjs && node scripts/test-technologies.mjs && node --import tsx scripts/test-technology-scan.ts",
+    "research:tech": "node --import tsx scripts/research-technologies.ts"
   },
   "dependencies": {
     "@opennextjs/cloudflare": "1.20.12",
