@@ -8,6 +8,7 @@ import { platformLabel } from "@/lib/platform";
 import { isPersonalEmail, WORK_EMAIL_MESSAGE } from "@/lib/workEmail";
 import type { Answers, ScanResult, SegmentCandidate } from "@/lib/types";
 import { ToolBar } from "@/components/SiteChrome";
+import { DiscoveryReport } from "@/components/DiscoveryReport";
 
 type Phase = "scanning" | "intake" | "building" | "error";
 
@@ -201,7 +202,7 @@ export default function StartFlow() {
             { t: "Finding how your customers differ", d: "Looking for patterns in your products", s: "wait" as const },
           ]
         : [
-            { t: "Read your store", d: `${scan?.productCount ?? 0} products · ${[scan?.tools.email, scan?.tools.sms, ...(scan?.tools.ads || [])].filter(Boolean).join(" · ") || "no marketing tools found"}`, s: "done" as const },
+            { t: "Read your store", d: String(scan?.productCount ?? 0) + " products · " + (scan?.discovery?.status === "blocked" ? "technology scan blocked" : ["unreachable", "not_checked"].includes(scan?.discovery?.status ?? "not_checked") ? "technology scan unavailable" : String(scan?.discovery?.names.length ?? 0) + " technologies detected"), s: "done" as const },
             { t: `Grouped customers by ${(isCustom ? customName : segments[segIdx]?.name)?.toLowerCase() || "segment"}`, d: "Each campaign gets a version per group", s: "done" as const },
             { t: "Mapping your year", d: "Big moments, quarter themes, budget split", s: buildStep >= 3 ? ("done" as const) : ("active" as const) },
             { t: `Planning ${month}`, d: "Main campaign, week by week, channel plans", s: buildStep >= 4 ? ("done" as const) : buildStep === 3 ? ("active" as const) : ("wait" as const) },
@@ -236,15 +237,6 @@ export default function StartFlow() {
 
   // Intake
   const s = scan!;
-  const toolsLine = (label: string, v: string | null | string[]) => {
-    const val = Array.isArray(v) ? v.join(", ") : v;
-    return (
-      <div className="row between gap-8" style={{ fontSize: 14 }}>
-        <span>{label}: {val || (s.homepageRead === false ? "couldn't check" : "none found")}</span>
-        <span className="tag t-AUTO">AUTO</span>
-      </div>
-    );
-  };
   return (
     <>
       <ToolBar step="Step 2 of 3" />
@@ -264,11 +256,9 @@ export default function StartFlow() {
             {s.priceRange ? (
               <div className="row between gap-8" style={{ fontSize: 14 }}><span>Prices {Math.round(s.priceRange[0])}–{Math.round(s.priceRange[1])} {s.currency}</span><span className="tag t-AUTO">AUTO</span></div>
             ) : null}
-            {toolsLine("Email", s.tools.email)}
-            {toolsLine("SMS", s.tools.sms)}
-            {toolsLine("Ads", s.tools.ads)}
-            {toolsLine("Social", s.social)}
+            {s.social.length ? <span className="quiet" style={{ fontSize: 13 }}>Linked social profiles: {s.social.join(", ")}</span> : null}
           </div>
+          <DiscoveryReport discovery={s.discovery} />
           {s.notes.map((n) => (
             <p key={n} className="error">{n}</p>
           ))}

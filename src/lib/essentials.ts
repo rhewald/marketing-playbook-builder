@@ -24,8 +24,6 @@ export interface EssentialGroup {
 }
 
 export function buildEssentials(p: Playbook): EssentialGroup[] {
-  const t = p.store.tools;
-  const known = p.store.homepageRead !== false;
   const month = p.month.label.split(" ")[0];
   const main = p.year.moments.find((x) => x.name === p.month.mainMoment) || null;
   const moment = main?.name || `${month}'s campaign`;
@@ -36,14 +34,12 @@ export function buildEssentials(p: Playbook): EssentialGroup[] {
   const isLifecycle = p.segment.name === "Customer stage";
   const seg = p.segment.name.toLowerCase();
   const budget = p.answers.adBudget !== "none";
-  const hasSms = !!t.sms;
+  const hasSms = false; // Confirm channel permissions before including SMS in suggested flows.
 
   // ---- Advertising
-  const meta = t.ads.includes("Meta"), google = t.ads.includes("Google");
   const adChannels = (search = false) => {
     const c: string[] = [];
-    c.push(meta ? "Meta ✓" : "Meta");
-    c.push(google ? "Google ✓" : "Google");
+    c.push("Meta", "Google");
     c.push(search ? "Search" : "Display");
     return c.join(" · ");
   };
@@ -64,11 +60,7 @@ export function buildEssentials(p: Playbook): EssentialGroup[] {
   ];
 
   // ---- Drip campaigns
-  const emailStatus: Pick<EssentialItem, "status" | "statusLabel"> = t.email
-    ? { status: "found", statusLabel: `${t.email} found, check it's on` }
-    : known
-      ? { status: "gap", statusLabel: "Not found, set up" }
-      : { status: "unknown", statusLabel: "Couldn't check" };
+  const emailStatus: Pick<EssentialItem, "status" | "statusLabel"> = { status: "check", statusLabel: "Confirm email setup" };
   const plus = (base: string, sms: boolean) => (sms && hasSms ? `${base} · SMS` : base);
   const drip: EssentialItem[] = [
     { name: "Welcome Series", channels: plus("Email", true), ...emailStatus, note: discountMonth ? "Pause the welcome discount during peak so new subscribers don't undercut the sale." : isLifecycle ? "Tell new subscribers what you're about in 3–4 emails." : `Ask “${p.segment.question}” and send the matching hero product.` },
@@ -84,11 +76,7 @@ export function buildEssentials(p: Playbook): EssentialGroup[] {
   ];
 
   // ---- Scheduled campaigns
-  const schedStatus: Pick<EssentialItem, "status" | "statusLabel"> = t.email
-    ? { status: "check", statusLabel: "Send this month" }
-    : known
-      ? { status: "gap", statusLabel: "Needs an email tool" }
-      : { status: "check", statusLabel: "Send this month" };
+  const schedStatus: Pick<EssentialItem, "status" | "statusLabel"> = { status: "check", statusLabel: "Confirm setup, then plan send" };
   const scheduled: EssentialItem[] = [
     { name: "Monthly Deal", channels: plus("Email", true), ...schedStatus, note: p.month.offer ? `This month: ${p.month.offer}.` : noDiscounts ? "No discount: use a bundle, gift or early access." : "Pick this month's deal (we left it open)." },
     { name: "New Arrivals", channels: plus("Email", true), ...schedStatus, note: hero ? `Feature what's new, starting with ${hero}.` : "Feature your newest products." },
@@ -97,12 +85,11 @@ export function buildEssentials(p: Playbook): EssentialGroup[] {
   ];
 
   // ---- Site
-  const found = (tool: string | null): Pick<EssentialItem, "status" | "statusLabel"> =>
-    tool ? { status: "found", statusLabel: `${tool} found` } : known ? { status: "gap", statusLabel: "Not found, add it" } : { status: "unknown", statusLabel: "Couldn't check" };
+  const found = (): Pick<EssentialItem, "status" | "statusLabel"> => ({ status: "check", statusLabel: "Confirm setup" });
   const site: EssentialItem[] = [
     { name: hasSms ? "Sign-Up Form: Email and SMS" : "Sign-Up Form: Email Capture", status: "check", statusLabel: "Check yours", note: isLifecycle ? "Give people a reason to join: early access or guides." : `Ask “${p.segment.question}” so every email can match their ${seg}.` },
-    { name: "Product Reviews", ...found(t.reviews), note: "Star ratings on product pages and in ads." },
-    { name: "Web Chat: Sales Agent", ...found(t.chat), note: `Answers product questions and covers the ${moment} offer.` },
+    { name: "Product Reviews", ...found(), note: "Star ratings on product pages and in ads." },
+    { name: "Web Chat: Sales Agent", ...found(), note: `Answers product questions and covers the ${moment} offer.` },
     { name: "Consent Pages", status: "check", statusLabel: "Check yours", note: "Email and phone unsubscribe pages, required for email and SMS." },
   ];
 

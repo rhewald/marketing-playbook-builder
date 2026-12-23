@@ -1,10 +1,10 @@
 import type { Product, ScanResult } from "./types";
 import type { ClientScanData } from "./clientScan";
 import { readCatalog } from "./catalog";
+import { detectDiscovery, collectTechnologyCandidates, summarizeDiscovery, isBlockedHtml, safeProductSample, type DiscoveryPage, type PageAccess, type DiscoveryResult } from "./discovery.mjs";
 
-// A browser-like UA: Shopify's edge rejects many bot UAs coming from cloud IPs.
-const UA =
-  "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0 Safari/537.36 CavacoPlaybook/1.0";
+// Transparent identity for public, unauthenticated reads.
+const UA = "CavacoPlaybook/1.0";
 
 export function normalizeUrl(input: string): URL | null {
   let s = (input || "").trim();
@@ -12,70 +12,97 @@ export function normalizeUrl(input: string): URL | null {
   if (!/^https?:\/\//i.test(s)) s = "https://" + s;
   try {
     const u = new URL(s);
-    if (!u.hostname.includes(".")) return null;
-    if (/^(localhost|127\.|10\.|192\.168\.|169\.254\.)/.test(u.hostname)) return null;
+    if (!["http:", "https:"].includes(u.protocol) || u.username || u.password || u.port) return null;
+    // This is a public store-domain tool, not a private-network/IP-address fetcher.
+    if (!u.hostname.includes(".") || /^\d+(?:\.\d+){3}$/.test(u.hostname) || u.hostname.includes(":") || /(?:^|\.)(?:localhost|local|internal|home|test|invalid|onion)\.?$/i.test(u.hostname)) return null;
     return u;
   } catch {
     return null;
   }
 }
 
-// Per-request fetch diagnostics (path → status or error), returned with the scan for debugging.
+// Diagnostics and observation state belong to a single request (never shared mutable state).
 export type FetchDiag = Record<string, string>;
-let diag: FetchDiag = {};
-
-async function fetchWithTimeout(url: string, ms: number, accept = "*/*"): Promise<Response | null> {
-  const ctrl = new AbortController();
-  const t = setTimeout(() => ctrl.abort(), ms);
-  const key = (() => {
+type Fetcher = (url: string, ms: number, accept?: string) => Promise<Response | null>;
+function createFetcher(diag: FetchDiag): Fetcher {
+  return async (url, ms, accept = "*/*") => {
+    const ctrl = new AbortController();
+    const t = setTimeout(() => ctrl.abort(), Math.max(1, ms));
+    const key = (() => {
+      try {
+        const u = new URL(url);
+        return u.pathname + (u.search.includes("page=") ? u.search.replace(/.*(page=\d+).*/, "?$1") : "");
+      } catch { return "invalid-url"; }
+    })();
     try {
-      const u = new URL(url);
-      return u.pathname + (u.search.includes("page=") ? u.search.replace(/.*(page=\d+).*/, "?$1") : "");
-    } catch {
-      return url;
+      const res = await fetch(url, { signal: ctrl.signal, redirect: "follow", credentials: "omit", headers: { "user-agent": UA, accept, "accept-language": "en-US,en;q=0.9" } });
+      diag[key] = String(res.status);
+      return res;
+    } catch (e) {
+      diag[key] = "error: " + (e instanceof Error ? e.name : "fetchFailed");
+      return null;
+    } finally { clearTimeout(t); }
+  };
+}
+
+type ReadPage = { page: { text: string; finalUrl: string } | null; access: PageAccess };
+
+// Read public HTML under a hard body-size and wall-clock bound. Homepage redirects are
+// restricted to the same domain (with or without www); extra PDPs never follow redirects.
+async function fetchText(url: string, ms: number, diag: FetchDiag, sameStoreRedirect = false): Promise<ReadPage> {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), Math.max(1, ms));
+  const original = new URL(url);
+  const sameStore = (next: URL) => next.hostname.replace(/^www\./, "") === original.hostname.replace(/^www\./, "");
+  let current = original;
+  try {
+    for (let i = 0; i <= 3; i++) {
+      const res = await fetch(current.href, { signal: ctrl.signal, redirect: "manual", credentials: "omit", headers: { accept: "text/html,application/xhtml+xml", "user-agent": UA } });
+      diag[original.pathname] = String(res.status);
+      if ([401, 403, 429, 451].includes(res.status)) return { page: null, access: "blocked" };
+      if ([301, 302, 303, 307, 308].includes(res.status)) {
+        const location = res.headers.get("location");
+        if (!sameStoreRedirect || !location || i === 3) return { page: null, access: "unreachable" };
+        const next = new URL(location, current);
+        if (!normalizeUrl(next.href) || next.protocol !== "https:" || !sameStore(next)) return { page: null, access: "unreachable" };
+        current = next;
+        continue;
+      }
+      if (!res.ok || !(res.headers.get("content-type") || "").includes("text/html") || !res.body) return { page: null, access: "unreachable" };
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let text = "", remaining = 1_500_000;
+      try {
+        while (remaining > 0) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          const chunk = value.subarray(0, remaining);
+          remaining -= chunk.byteLength;
+          text += decoder.decode(chunk, { stream: true });
+        }
+        text += decoder.decode();
+      } finally { void reader.cancel().catch(() => {}); }
+      if (isBlockedHtml(text)) return { page: null, access: "blocked" };
+      return text.trim() ? { page: { text, finalUrl: current.href }, access: "read" } : { page: null, access: "unreachable" };
     }
-  })();
-  try {
-    const res = await fetch(url, {
-      signal: ctrl.signal,
-      redirect: "follow",
-      headers: {
-        "user-agent": UA,
-        accept,
-        "accept-language": "en-US,en;q=0.9",
-      },
-    });
-    diag[key] = String(res.status);
-    return res;
+    return { page: null, access: "unreachable" };
   } catch (e) {
-    diag[key] = "error: " + String(e).slice(0, 120);
-    return null;
-  } finally {
-    clearTimeout(t);
-  }
+    diag[original.pathname] = "error: " + (e instanceof Error ? e.name : "fetchFailed");
+    return { page: null, access: "unreachable" };
+  } finally { clearTimeout(timer); }
 }
 
-async function fetchText(url: string, ms: number): Promise<{ text: string; finalUrl: string } | null> {
-  const res = await fetchWithTimeout(url, ms, "text/html,application/xhtml+xml");
-  if (!res || !res.ok) return null;
-  try {
-    const text = await res.text();
-    return { text: text.slice(0, 1_500_000), finalUrl: res.url || url };
-  } catch {
-    return null;
-  }
+async function fetchJson<T>(get: Fetcher, url: string, ms: number): Promise<T | null> {
+  const res = await get(url, ms, "application/json");
+  if (!res || !res.ok || !(res.headers.get("content-type") || "").includes("json")) return null;
+  try { return (await res.json()) as T; } catch { return null; }
 }
 
-async function fetchJson<T>(url: string, ms: number): Promise<T | null> {
-  const res = await fetchWithTimeout(url, ms, "application/json");
-  if (!res || !res.ok) return null;
-  const ct = res.headers.get("content-type") || "";
-  if (!ct.includes("json")) return null;
-  try {
-    return (await res.json()) as T;
-  } catch {
-    return null;
-  }
+async function discoveryProductPage(origin: string, handle: string, ms: number, diag: FetchDiag): Promise<ReadPage> {
+  if (!/^[a-z0-9_-]+$/i.test(handle) || ms <= 0) return { page: null, access: "not_attempted" };
+  const url = safeProductSample(origin, "/products/" + handle);
+  if (!url) return { page: null, access: "not_attempted" };
+  return fetchText(url, ms, diag);
 }
 
 interface ShopifyProduct {
@@ -91,36 +118,6 @@ interface ShopifyProduct {
   published_at?: string;
   url?: string;
 }
-
-const TOOL_SIGNATURES: { kind: keyof ScanResult["tools"]; name: string; re: RegExp }[] = [
-  { kind: "email", name: "Klaviyo", re: /klaviyo/i },
-  { kind: "email", name: "Omnisend", re: /omnisend/i },
-  { kind: "email", name: "Mailchimp", re: /chimpstatic|mailchimp/i },
-  { kind: "email", name: "Drip", re: /getdrip\.com|drip\.com\/js/i },
-  { kind: "email", name: "Shopify Email", re: /shopify-email|shopifyemail/i },
-  { kind: "sms", name: "Attentive", re: /attentive(mobile)?\.com|attn\.tv/i },
-  { kind: "sms", name: "Postscript", re: /postscript\.io/i },
-  { kind: "sms", name: "SMSBump / Yotpo SMS", re: /smsbump/i },
-  { kind: "sms", name: "Recharge SMS", re: /rechargeapps.*sms/i },
-  { kind: "reviews", name: "Judge.me", re: /judge\.me/i },
-  { kind: "reviews", name: "Yotpo", re: /yotpo/i },
-  { kind: "reviews", name: "Okendo", re: /okendo/i },
-  { kind: "reviews", name: "Stamped", re: /stamped\.io/i },
-  { kind: "reviews", name: "Loox", re: /loox\.io/i },
-  { kind: "reviews", name: "Junip", re: /junip/i },
-  { kind: "chat", name: "Gorgias", re: /gorgias/i },
-  { kind: "chat", name: "Tidio", re: /tidio/i },
-  { kind: "chat", name: "Zendesk", re: /zdassets|zendesk/i },
-  { kind: "chat", name: "Intercom", re: /intercom/i },
-];
-
-const AD_SIGNATURES: { name: string; re: RegExp }[] = [
-  { name: "Meta", re: /connect\.facebook\.net|fbq\(|facebook-pixel|"facebook_pixel/i },
-  { name: "Google", re: /googletagmanager\.com|gtag\(|googleads|google_ads|AW-\d{6,}/i },
-  { name: "TikTok", re: /analytics\.tiktok\.com|ttq\./i },
-  { name: "Pinterest", re: /pintrk|s\.pinimg\.com\/ct/i },
-  { name: "Snapchat", re: /sc-static\.net\/scevent|snaptr\(/i },
-];
 
 const SOCIAL: { name: string; re: RegExp }[] = [
   { name: "Instagram", re: /href=["'][^"']*instagram\.com\/[A-Za-z0-9_.]+/i },
@@ -194,9 +191,10 @@ function pct(sorted: number[], q: number): number {
   return sorted[i];
 }
 
-export async function scanStore(input: string, budgetMs = 9000, client: ClientScanData | null = null): Promise<ScanResult> {
+export async function scanStore(input: string, budgetMs = 9000, client: ClientScanData | null = null, onTechnologyResearch?: (result: DiscoveryResult, candidates: ReturnType<typeof collectTechnologyCandidates>) => void): Promise<ScanResult> {
   const t0 = Date.now();
-  diag = {};
+  const diag: FetchDiag = {};
+  const fetchWithTimeout = createFetcher(diag);
   const u = normalizeUrl(input);
   if (!u) throw new Error("invalid_url");
   let origin = `https://${u.hostname}`;
@@ -204,7 +202,7 @@ export async function scanStore(input: string, budgetMs = 9000, client: ClientSc
     try {
       const co = new URL(client.origin);
       // Only trust the browser's origin if it is the same store (allow www/apex redirects).
-      if (co.hostname.replace(/^www\./, "") === u.hostname.replace(/^www\./, "")) origin = co.origin;
+      if (co.protocol === "https:" && !co.port && !co.username && !co.password && co.hostname.replace(/^www\./, "") === u.hostname.replace(/^www\./, "")) origin = co.origin;
     } catch {
       /* ignore */
     }
@@ -213,20 +211,21 @@ export async function scanStore(input: string, budgetMs = 9000, client: ClientSc
   const hasClient = !!client && Array.isArray(client.products) && client.products.length > 0;
 
   const per = Math.min(7000, budgetMs);
-  const [home, page1, cols] = await Promise.all([
-    fetchText(origin + "/", per),
-    hasClient ? Promise.resolve({ products: client!.products as ShopifyProduct[] }) : fetchJson<{ products: ShopifyProduct[] }>(`${origin}/products.json?limit=250&page=1`, per),
+  const [homeFetch, page1, cols] = await Promise.all([
+    fetchText(origin + "/", per, diag, true),
+    hasClient ? Promise.resolve({ products: client!.products as ShopifyProduct[] }) : fetchJson<{ products: ShopifyProduct[] }>(fetchWithTimeout, `${origin}/products.json?limit=250&page=1`, per),
     hasClient
       ? Promise.resolve({ collections: (client!.collections || []).map((title) => ({ title: String(title) })) })
-      : fetchJson<{ collections: { title: string; products_count?: number }[] }>(`${origin}/collections.json?limit=250`, per),
+      : fetchJson<{ collections: { title: string; products_count?: number }[] }>(fetchWithTimeout, `${origin}/collections.json?limit=250`, per),
   ]);
 
+  const home = homeFetch.page;
   let raw: ShopifyProduct[] = (page1?.products ?? []).slice(0, 1000);
   let capped = hasClient && raw.length >= 1000;
-  if (!hasClient && raw.length === 250 && Date.now() - t0 < budgetMs - 3000) {
+  if (homeFetch.access !== "blocked" && !hasClient && raw.length === 250 && Date.now() - t0 < budgetMs - 3000) {
     const more = await Promise.all(
       [2, 3, 4].map((n) =>
-        fetchJson<{ products: ShopifyProduct[] }>(`${origin}/products.json?limit=250&page=${n}`, Math.max(2000, budgetMs - (Date.now() - t0) - 500))
+        fetchJson<{ products: ShopifyProduct[] }>(fetchWithTimeout, `${origin}/products.json?limit=250&page=${n}`, Math.max(2000, budgetMs - (Date.now() - t0) - 500))
       )
     );
     for (const m of more) if (m?.products?.length) raw = raw.concat(m.products);
@@ -236,34 +235,75 @@ export async function scanStore(input: string, budgetMs = 9000, client: ClientSc
   }
 
   const html = home?.text ?? "";
+  let productAccess: PageAccess = "not_attempted";
+  const noteProductAccess = (access: PageAccess) => {
+    if (productAccess === "not_attempted") productAccess = access;
+    else if (productAccess !== access) productAccess = "partial";
+  };
+  const discoveryPages: DiscoveryPage[] = home ? [{ page: "homepage", origin: new URL(home.finalUrl).origin, html }] : [];
   const platform: ScanResult["platform"] = page1 ? "shopify" : detectPlatform(html);
 
   // Non-Shopify stores (or Shopify stores that hide their feed): read the catalog
   // from the WooCommerce Store API or the sitemap + product pages.
   let catalogCurrency = "";
-  if (!page1 && (home || platform !== "unknown")) {
-    const cat = await readCatalog(origin, platform, html, fetchWithTimeout, t0 + budgetMs);
+  if (homeFetch.access !== "blocked" && !page1 && (home || platform !== "unknown")) {
+    const cat = await readCatalog(origin, platform, html, fetchWithTimeout, t0 + budgetMs, (html, url, access) => {
+      // Reuse up to three of the product pages the catalog reader already fetched.
+      try {
+        const pageOrigin = new URL(url).origin;
+        if (new URL(pageOrigin).hostname.replace(/^www\./, "") !== u.hostname.replace(/^www\./, "")) return;
+        noteProductAccess(access);
+        if (html && access === "read" && discoveryPages.length < 4)
+          discoveryPages.push({ page: "product page", origin: pageOrigin, html });
+      } catch { /* skip invalid origin */ }
+    });
     if (cat.products.length) raw = cat.products as ShopifyProduct[];
     catalogCurrency = cat.currency;
   }
 
-  if (!home && !page1) notes.push("We couldn't reach this site. It may block automated visits or be password protected.");
-  if (!home && page1) notes.push("We couldn't read your homepage, so marketing tools and social links may be missing.");
+  if (homeFetch.access === "blocked") notes.push("Blocked: storefront denied the public homepage scan.");
+  else if (!home && !page1) notes.push("We couldn't reach this site.");
+  if (!home && page1 && homeFetch.access !== "blocked") notes.push("We couldn't read your homepage, so technology and social links may be incomplete.");
   if (home && !raw.length) notes.push("We couldn't find a product list on this site, so we suggest personalizing by customer stage.");
   if (/password|opening soon/i.test(meta(html, "og:title")) || /<form[^>]+action=["'][^"']*\/password/i.test(html))
     notes.push("This store looks password protected.");
+
+  // Public Shopify feed contains handles, but scripts may only be included on PDPs.
+  // Use the final homepage origin only when it is the same store, and skip when time is low.
+  if (platform === "shopify" && home && raw.length && !/password|opening soon/i.test(meta(html, "og:title"))) {
+    const pageOrigin = new URL(home.finalUrl).origin;
+    const remaining = Math.min(2000, budgetMs - (Date.now() - t0) - 400);
+    if (remaining > 500 && new URL(pageOrigin).hostname.replace(/^www\./, "") === u.hostname.replace(/^www\./, "")) {
+      const handle = raw.find(p => typeof p.handle === "string" && /^[a-z0-9_-]+$/i.test(p.handle))?.handle;
+      if (handle) {
+        const sample = await discoveryProductPage(pageOrigin, handle, remaining, diag);
+        productAccess = sample.access;
+        if (sample.page) discoveryPages.push({ page: "product page", origin: pageOrigin, html: sample.page.text });
+      }
+    }
+  }
+  const discovery = detectDiscovery(discoveryPages, homeFetch.access === "blocked", { homepage: homeFetch.access, product: productAccess });
+  // Only an explicitly opted-in internal research caller receives unresolved candidates.
+  onTechnologyResearch?.(discovery, collectTechnologyCandidates(discoveryPages));
 
   const products = raw.map((p) => toProduct(p, origin));
   const prices = products.map((p) => p.price).filter((n) => n > 0).sort((a, b) => a - b);
   const priceRange: [number, number] | null = prices.length ? [pct(prices, 0.05), pct(prices, 0.95)] : null;
 
-  const tools: ScanResult["tools"] = { email: null, sms: null, ads: [], reviews: null, chat: null };
-  for (const sig of TOOL_SIGNATURES) {
-    if (sig.kind === "ads") continue;
-    if ((tools as any)[sig.kind]) continue;
-    if (sig.re.test(html)) (tools as any)[sig.kind] = sig.name;
-  }
-  for (const a of AD_SIGNATURES) if (a.re.test(html)) tools.ads.push(a.name);
+  // Preserve the legacy plan and lead shape, but derive its positive signals from the
+  // precise fingerprint registry. These are not proof that a particular channel is active.
+  const detected = new Set(discovery.findings.map(f => f.vendor));
+  const first = (names: string[]) => names.find(name => detected.has(name)) ?? null;
+  const tools: ScanResult["tools"] = {
+    email: first(["Klaviyo", "Omnisend", "Mailchimp", "Braze"]),
+    sms: first(["Attentive", "Postscript"]),
+    reviews: first(["Yotpo Reviews", "Judge.me", "Okendo Reviews", "Stamped", "Loox", "Junip", "Bazaarvoice", "REVIEWS.io", "PowerReviews", "Trustpilot"]),
+    chat: first(["Gorgias", "Re:amaze", "Tidio", "Zendesk", "Intercom"]),
+    ads: Object.entries({
+      "Meta Pixel": "Meta", "Google Ads tag": "Google", "TikTok Pixel": "TikTok",
+      "Pinterest Tag": "Pinterest", "Snap Pixel": "Snapchat", "Microsoft Advertising UET": "Microsoft", "Criteo OneTag": "Criteo",
+    }).filter(([vendor]) => detected.has(vendor)).map(([,name]) => name),
+  };
 
   const social = SOCIAL.filter((s) => s.re.test(html)).map((s) => s.name);
 
@@ -300,6 +340,7 @@ export async function scanStore(input: string, budgetMs = 9000, client: ClientSc
     platform,
     reachable: !!(home || page1),
     homepageRead: !!home,
+    discovery: summarizeDiscovery(discovery),
     productCount: products.length,
     productCountCapped: capped,
     priceRange,
